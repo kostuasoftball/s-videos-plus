@@ -66,9 +66,20 @@ final class PlaybackHost {
             float height = bottom - top;
             float scale = Math.min((right - left) / 1600f, height / 900f);
             int reserved = Math.round(((right - left) - 1600 * scale) / 2f + 190 * scale);
-            int paddingRight = Math.max(dp(22), reserved);
-            if (bar.getPaddingRight() != paddingRight) {
-                bar.setPadding(dp(22), dp(12), paddingRight, dp(12));
+            if (right != oldRight || bottom != oldBottom || left != oldLeft || top != oldTop) {
+                bar.setPadding(Math.round(22 * scale), Math.round(12 * scale), reserved, Math.round(12 * scale));
+                for (int i = 0; i < bar.getChildCount(); i++) {
+                    TextView child = (TextView) bar.getChildAt(i);
+                    child.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, (i == 0 ? 24 : 20) * scale);
+                    if (child instanceof Button) {
+                        child.setMinimumWidth(0); child.setMinWidth(0);
+                        child.setMinimumHeight(0); child.setMinHeight(0);
+                        child.setPadding(Math.round(16 * scale), 0, Math.round(16 * scale), 0);
+                        LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) child.getLayoutParams();
+                        params.height = Math.round(48 * scale); params.leftMargin = Math.round(10 * scale);
+                        child.setLayoutParams(params);
+                    }
+                }
             }
         });
         title = new TextView(activity); title.setTextColor(Color.WHITE); title.setTextSize(18); title.setSingleLine(true); title.setEllipsize(android.text.TextUtils.TruncateAt.END);
