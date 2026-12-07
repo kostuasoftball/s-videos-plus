@@ -61,9 +61,15 @@ public class PlaybackHostTest {
             View.MeasureSpec.makeMeasureSpec(900, View.MeasureSpec.EXACTLY));
         h.root.layout(0, 0, 1600, 900);
         android.view.ViewGroup bar = (android.view.ViewGroup) h.layer.getChildAt(1);
+        // The layout listener changes padding and text metrics after the first pass.
+        // Robolectric does not run Android's next frame automatically.
+        bar.forceLayout();
+        bar.measure(View.MeasureSpec.makeMeasureSpec(1600, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(900, View.MeasureSpec.AT_MOST));
+        bar.layout(0, 0, bar.getMeasuredWidth(), bar.getMeasuredHeight());
         assertEquals(0, bar.getTop());
         assertTrue(bar.getPaddingRight() >= 190);
-        assertTrue(bar.getChildAt(4).getRight() <= 1410);
+        assertTrue("Last HUD button right=" + bar.getChildAt(4).getRight(), bar.getChildAt(4).getRight() <= 1410);
         h.finish();
     }
 
