@@ -52,6 +52,21 @@ public class PlaybackHostTest {
         h.finish();
     }
 
+    @Test public void hudIsAtTopAndButtonsLeaveClockSpace() {
+        Harness h = new Harness();
+        h.root.measure(View.MeasureSpec.makeMeasureSpec(1600, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(900, View.MeasureSpec.EXACTLY));
+        h.root.layout(0, 0, 1600, 900);
+        h.root.measure(View.MeasureSpec.makeMeasureSpec(1600, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(900, View.MeasureSpec.EXACTLY));
+        h.root.layout(0, 0, 1600, 900);
+        android.view.ViewGroup bar = (android.view.ViewGroup) h.layer.getChildAt(1);
+        assertEquals(0, bar.getTop());
+        assertTrue(bar.getPaddingRight() >= 190);
+        assertTrue(bar.getChildAt(4).getRight() <= 1410);
+        h.finish();
+    }
+
     @Test public void centerRevealsHudWithoutTriggeringPreviousOrPausing() {
         Harness h = new Harness();
         h.key(KeyEvent.KEYCODE_BACK);

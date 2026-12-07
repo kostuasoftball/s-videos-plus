@@ -32,7 +32,18 @@ catch { ({ chromium } = require('C:/Users/matyugin/.cache/codex-runtimes/codex-p
     assert.equal(await clock.locator('.clock-digit').count(), 4);
     assert.match(await clock.getAttribute('datetime'), /^\d\d:\d\d$/);
     const clockBounds = await clock.boundingBox();
-    assert.ok(clockBounds.y + clockBounds.height < (await page.locator('.heading').boundingBox()).y);
+    const actionsBounds = await page.locator('.actions').boundingBox();
+    assert.ok(actionsBounds.x + actionsBounds.width < clockBounds.x);
+    assert.deepEqual(await page.locator('.actions button:not([hidden])').allTextContents(), ['Страны', 'Фильтр', 'Поиск']);
+    const logoBounds = await page.locator('#source-logo').boundingBox();
+    assert.ok(Math.abs(logoBounds.y + logoBounds.height / 2 - clockBounds.y - clockBounds.height / 2) < 1);
+    const toolbarBounds = await page.locator('.catalog-toolbar').boundingBox();
+    assert.ok(toolbarBounds.y > logoBounds.y + logoBounds.height);
+    await page.locator('.country-shortcut').click();
+    assert.equal(await page.locator('#panel-title').textContent(), 'Страны и национальности');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await page.locator('#modal-layer').waitFor({ state: 'hidden' });
     await page.locator('.card').nth(12).focus();
     assert.ok(await page.locator('#catalog').evaluate(node => node.scrollTop > 0));
     assert.ok((await page.locator('.heading').boundingBox()).y < 76);
@@ -301,8 +312,71 @@ catch { ({ chromium } = require('C:/Users/matyugin/.cache/codex-runtimes/codex-p
       const gradient = await page.locator('#catalog-header').evaluate(header => getComputedStyle(header).backgroundImage);
       assert.match(gradient, /linear-gradient/);
       gradients.add(gradient);
+      if (['stripchat', 'chaturbate', 'bongacams', 'runetki'].includes(id)) {
+        assert.equal(await page.locator('.catalog-toolbar').evaluate(toolbar => {
+          const buttons = Array.from(toolbar.querySelectorAll('button')).filter(node => !node.hidden);
+          const bounds = toolbar.getBoundingClientRect();
+          const first = buttons[0].getBoundingClientRect();
+          return buttons.every(node => {
+            const rect = node.getBoundingClientRect();
+            return Math.abs(rect.top - first.top) < 1 && rect.right <= bounds.right + 1
+              && rect.left >= bounds.left - 1 && node.scrollWidth <= node.clientWidth;
+          });
+        }), true, id + ' toolbar fits one row');
+        assert.ok(await page.locator('.catalog-toolbar .actions').evaluate(actions => {
+          const first = document.querySelector('.card');
+          return Math.abs(actions.getBoundingClientRect().width - first.offsetWidth) < 1;
+        }), id + ' shortcut group matches first card column');
+      }
+      assert.equal(await page.locator('#categories').evaluate(nav => {
+        const bounds = nav.getBoundingClientRect();
+        return Array.from(nav.children).every(button => {
+          const rect = button.getBoundingClientRect();
+          return rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1
+            && rect.bottom <= bounds.bottom + 1;
+        });
+      }), true);
+      assert.deepEqual(await page.locator('#catalog-header').evaluate(header => {
+        const rect = header.getBoundingClientRect(), catalog = document.getElementById('catalog').getBoundingClientRect();
+        return { top: Math.round(rect.top), left: Math.round(rect.left - catalog.left),
+          rightGap: Math.round(catalog.right - rect.right) };
+      }), { top: 0, left: 0, rightGap: 0 });
     }
     assert.equal(gradients.size, 8);
+    // Per-source shortcut assignment, restart persistence and stale-pin fallback.
+    await page.locator('.source[data-source="stripchat"]').click();
+    await page.waitForFunction(() => SVideosUI.model.state.source === 'stripchat' && !SVideosUI.model.state.busy);
+    await page.evaluate(() => {
+      const prefs = SisiPlus.Settings.get('country_menu_stripchat', {});
+      SisiPlus.Settings.set('country_menu_stripchat', { ...prefs, pinned: ['jp'] });
+    });
+    await page.locator('#settings').click();
+    await page.getByRole('button', { name: 'Кнопки каталога  ›', exact: true }).click();
+    assert.equal(await page.locator('#panel-body button').count(), 4);
+    await page.locator('#panel-body').getByRole('button', { name: 'Stripchat', exact: true }).click();
+    await page.getByRole('button', { name: 'Кнопка 3: Поиск', exact: true }).click();
+    await page.locator('#panel-body').getByRole('button', { name: 'Японки', exact: true }).click();
+    assert.equal(await page.locator('#search').textContent(), 'Японки');
+    await page.reload(); await selectFirstSource();
+    assert.equal(await page.locator('#search').textContent(), 'Японки');
+    await page.locator('#search').click();
+    await page.waitForFunction(() => SVideosUI.model.state.country === 'jp');
+    assert.equal(await page.locator('#search').getAttribute('aria-pressed'), 'true');
+    await page.locator('.source[data-source="chaturbate"]').click();
+    await page.waitForFunction(() => SVideosUI.model.state.source === 'chaturbate');
+    assert.equal(await page.locator('#search').textContent(), 'Поиск');
+    await page.evaluate(() => {
+      const prefs = SisiPlus.Settings.get('country_menu_stripchat', {});
+      SisiPlus.Settings.set('country_menu_stripchat', { ...prefs, pinned: [] });
+    });
+    await page.locator('.source[data-source="stripchat"]').click();
+    await page.waitForFunction(() => SVideosUI.model.state.source === 'stripchat' && !SVideosUI.model.state.busy);
+    assert.equal(await page.locator('#search').textContent(), 'Поиск');
+    await page.locator('#settings').click();
+    await page.getByRole('button', { name: 'Кнопки каталога  ›', exact: true }).click();
+    await page.locator('#panel-body').getByRole('button', { name: 'Stripchat', exact: true }).click();
+    await page.getByRole('button', { name: 'Восстановить стандартные кнопки', exact: true }).click();
+    assert.deepEqual(await page.locator('.actions button').allTextContents(), ['Страны', 'Фильтр', 'Поиск']);
     assert.deepEqual(errors, []);
     await page.clock.setFixedTime(new Date(2026, 10, 13, 10, 25));
     await page.evaluate(() => SVideosClock.refresh());

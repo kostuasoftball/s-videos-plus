@@ -10,6 +10,47 @@
   function resetExit() { exitCount = 0; exitStarted = 0; }
   function reducedMotion() { return global.matchMedia && global.matchMedia('(prefers-reduced-motion: reduce)').matches; }
   const sourceIds = ['stripchat', 'chaturbate', 'bongacams', 'runetki', 'pornhub', 'xvideos', 'xhamster', 'efukt'];
+  const shortcutSources = sourceIds.slice(0, 4);
+  const shortcutSlots = ['countries', 'filters', 'search'];
+  const shortcutLabels = { countries: 'Страны', filters: 'Фильтр', search: 'Поиск' };
+  function shortcutChoices(source, filters) {
+    const filter = filters.find(entry => entry.id === 'country');
+    const pinned = countryPreferences(source).pinned;
+    return (filter && Array.isArray(filter.options) ? filter.options : [])
+      .filter(item => !item.heading && !item.separator && item.id !== 'all' && pinned.includes(item.id));
+  }
+  function shortcutValue(source, slot, countries) {
+    const saved = app.Settings.get('toolbar_' + source, {});
+    const value = saved && saved[slot];
+    if (shortcutSlots.includes(value)) return value;
+    if (typeof value === 'string' && countries.some(country => 'country:' + country.id === value)) return value;
+    return slot; // Unpinned/removed countries fall back to the original action.
+  }
+  function renderShortcuts(state) {
+    const countries = shortcutChoices(state.source, state.filters);
+    shortcutSlots.forEach(slot => {
+      const value = shortcutSources.includes(state.source) ? shortcutValue(state.source, slot, countries) : slot;
+      const country = countries.find(item => value === 'country:' + item.id);
+      const node = $(slot);
+      node.textContent = country ? country.title : shortcutLabels[value];
+      node.title = node.textContent;
+      node.dataset.shortcut = value;
+      node.hidden = value === 'countries' && !state.filters.some(filter => filter.id === 'country');
+      node.classList.toggle('shortcut-selected', Boolean(country && state.country === country.id));
+      node.setAttribute('aria-pressed', String(Boolean(country && state.country === country.id)));
+    });
+  }
+  function useShortcut(slot) {
+    const value = $(slot).dataset.shortcut || slot;
+    if (value === 'countries') countryPanel();
+    else if (value === 'filters') filterPanel();
+    else if (value === 'search') searchPanel();
+    else {
+      const countries = shortcutChoices(model.state.source, model.state.filters);
+      const country = countries.find(item => value === 'country:' + item.id);
+      if (country) { model.state.query = ''; model.state.favorites = false; model.chooseCountry(country.id); }
+    }
+  }
   function visibleSourceIds() {
     const hidden = app.Settings.get('hidden_sources', []);
     const visible = sourceIds.filter(id => !Array.isArray(hidden) || !hidden.includes(id));
@@ -99,11 +140,12 @@
     }));
   }
   function renderLanding() {
+    document.querySelector('.catalog-toolbar').hidden = true;
     renderSourceButtons('');
     setSourceBrand('', 'S Videos +');
     $('section-title').textContent = 'Выберите источник';
     $('filter-summary').textContent = '';
-    ['search', 'filters', 'favorites', 'next-page', 'busy'].forEach(id => { $(id).hidden = true; });
+    ['countries', 'search', 'filters', 'favorites', 'next-page', 'busy'].forEach(id => { $(id).hidden = true; });
     replace($('categories')); replace($('cards'));
     $('empty').hidden = false; $('empty').textContent = 'Выберите источник слева и нажмите OK';
   }
@@ -113,6 +155,7 @@
     label.textContent = name;
     if (header.dataset.source === source) return;
     header.dataset.source = source;
+    header.classList.toggle('single-row', ['stripchat', 'chaturbate', 'bongacams', 'runetki'].includes(source));
     label.hidden = branded; logo.hidden = !branded;
     logo.alt = name;
     if (branded) logo.src = 'brands/' + source + '.svg';
@@ -121,7 +164,8 @@
   function render(state) {
     const adapter = app.getAdapter(state.source);
     if (!adapter) { renderLanding(); return; }
-    $('search').hidden = false; $('filters').hidden = false;
+    document.querySelector('.catalog-toolbar').hidden = false;
+    renderShortcuts(state);
     setSourceBrand(state.source, adapter.getName());
     $('favorites').hidden = !adapter.getCapabilities().favorites;
     const countries = state.filters.find(filter => filter.id === 'country');
@@ -130,7 +174,8 @@
     const category = state.categories.find(item => item.id === state.category);
     $('section-title').textContent = state.favorites ? 'Избранные модели' : state.query ? 'Поиск: ' + state.query : (category && category.title) || 'Каталог';
     $('busy').hidden = !state.busy;
-    const key = JSON.stringify([state.source, state.category, state.categories, visibleSourceIds()]);
+    const hasCountries = state.filters.some(filter => filter.id === 'country');
+    const key = JSON.stringify([state.source, state.category, state.categories, visibleSourceIds(), hasCountries]);
     if (sourcesKey !== key) {
       sourcesKey = key;
       renderSourceButtons(state.source);
@@ -179,13 +224,13 @@
     app.Settings.set('last_source', id); closePanel(); $('catalog').scrollTop = 0; return model.source(id);
   }
   // Menu preferences only: do not change adapter queries or catalog contents.
-  function countryPreferences() {
-    const saved = app.Settings.get('country_menu_' + model.state.source, {});
+  function countryPreferences(source = model.state.source) {
+    const saved = app.Settings.get('country_menu_' + source, {});
     const valid = value => Array.isArray(value) ? value.filter(id => typeof id === 'string' && id !== 'all') : [];
     return { hidden: valid(saved && saved.hidden), pinned: valid(saved && saved.pinned), order: valid(saved && saved.order) };
   }
   function saveCountryPreferences(preferences) {
-    try { app.Settings.set('country_menu_' + model.state.source, preferences); return true; }
+    try { app.Settings.set('country_menu_' + model.state.source, preferences); renderShortcuts(model.state); return true; }
     catch (error) { toast('Не удалось сохранить настройки стран'); return false; }
   }
   function countryVisibilityPanel() {
@@ -342,10 +387,11 @@
   }
   function settingsPanel() {
     panel('Настройки', body => {
-      description(body, 'S Videos + · 0.1.0-alpha.11');
+      description(body, 'S Videos + · 0.1.0-alpha.12');
       option(body, 'Проверить обновления', () => native.call('checkUpdates').catch(error => toast(error.message)));
       option(body, 'Часы: ' + global.SVideosClock.styles[global.SVideosClock.style()] + '  ›', clockPanel);
       option(body, 'Источники  ›', sourcesPanel);
+      option(body, 'Кнопки каталога  ›', toolbarSettingsPanel);
       option(body, 'Зеркала  ›', mirrorsPanel);
       const proxyEnabled = app.Settings.get('public_proxy', true);
       const proxyName = proxyEnabled ? (app.Settings.get('proxy_mode', 'auto') === 'force' ? 'Принудительно' : 'Авто') : 'Выключены';
@@ -364,6 +410,57 @@
         catch (error) { toast('Не удалось сохранить тип часов'); }
       }, clock.style() === style));
     }, settingsPanel);
+  }
+  function toolbarSettingsPanel() {
+    panel('Кнопки каталога', body => {
+      description(body, 'Настройте первые три кнопки отдельно для каждого источника. Страны доступны только из закреплённых в его фильтре.');
+      shortcutSources.forEach(source => option(body, app.getAdapter(source).getName(), () => toolbarSourcePanel(source)));
+    }, settingsPanel);
+  }
+  async function toolbarSourcePanel(source) {
+    const adapter = app.getAdapter(source);
+    const title = 'Кнопки · ' + adapter.getName();
+    panel(title, body => description(body, 'Загрузка списка стран…'), toolbarSettingsPanel);
+    let filters;
+    try { filters = await adapter.getFilters(); }
+    catch (error) {
+      if (modal && $('panel-title').textContent === title) panel(title, body => {
+        description(body, 'Не удалось получить список стран.');
+        option(body, 'Повторить', () => toolbarSourcePanel(source));
+      }, toolbarSettingsPanel);
+      return;
+    }
+    if (!modal || $('panel-title').textContent !== title) return;
+    const countries = shortcutChoices(source, filters);
+    const draw = () => panel(title, body => {
+      shortcutSlots.forEach((slot, index) => {
+        const value = shortcutValue(source, slot, countries);
+        const country = countries.find(item => value === 'country:' + item.id);
+        option(body, 'Кнопка ' + (index + 1) + ': ' + (country ? country.title : shortcutLabels[value]), () => {
+          panel('Кнопка ' + (index + 1) + ' · ' + adapter.getName(), choices => {
+            const save = next => {
+              try {
+                const old = app.Settings.get('toolbar_' + source, {});
+                app.Settings.set('toolbar_' + source, Object.assign({}, old, { [slot]: next }));
+                if (model.state.source === source) renderShortcuts(model.state);
+                draw();
+              } catch (error) { toast('Не удалось сохранить кнопку'); }
+            };
+            shortcutSlots.forEach(action => option(choices, shortcutLabels[action], () => save(action), value === action));
+            description(choices, countries.length ? 'Закреплённые страны' : 'Сначала закрепите нужные страны в фильтре этого источника.');
+            countries.forEach(item => option(choices, item.title, () => save('country:' + item.id), value === 'country:' + item.id));
+          }, draw);
+        }, false, slot);
+      });
+      option(body, 'Восстановить стандартные кнопки', () => {
+        try {
+          app.Settings.set('toolbar_' + source, {});
+          if (model.state.source === source) renderShortcuts(model.state);
+          draw();
+        } catch (error) { toast('Не удалось сохранить кнопки'); }
+      });
+    }, toolbarSettingsPanel);
+    draw();
   }
   function sourcesPanel() {
     panel('Источники', body => {
@@ -571,7 +668,7 @@
     if (type === 'playerError') toast(detail || 'Ошибка воспроизведения');
     if (type === 'storageError') toast('Не удалось сохранить настройку на устройстве');
   };
-  $('search').addEventListener('click', searchPanel); $('filters').addEventListener('click', filterPanel);
+  shortcutSlots.forEach(slot => $(slot).addEventListener('click', () => useShortcut(slot)));
   $('source-logo').addEventListener('error', () => { $('source-logo').hidden = true; $('source-text').hidden = false; });
   document.addEventListener('click', resetExit, true);
   $('settings').addEventListener('click', settingsPanel); $('panel-close').addEventListener('click', closePanel); $('scrim').addEventListener('click', closePanel);

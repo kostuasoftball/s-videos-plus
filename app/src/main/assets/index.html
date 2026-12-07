@@ -21,9 +21,16 @@
   <main id="catalog">
     <header id="catalog-header">
       <div class="heading"><h1 id="source-name"><span id="source-text">S Videos +</span><img id="source-logo" hidden alt=""></h1>
-        <div class="actions"><button id="search" class="action">⌕ <span>Поиск</span></button><button id="filters" class="action">☷ <span>Фильтры</span></button></div>
       </div>
-      <nav id="categories" aria-label="Категории"></nav>
+      <div class="catalog-toolbar">
+        <nav class="actions" aria-label="Навигация каталога">
+          <button id="countries" class="category country-shortcut" hidden>Страны</button>
+          <button id="filters" class="category" hidden>Фильтр</button>
+          <button id="search" class="category" hidden>Поиск</button>
+        </nav>
+        <span class="toolbar-separator" aria-hidden="true"></span>
+        <nav id="categories" aria-label="Категории"></nav>
+      </div>
       <div class="section-heading"><h2 id="section-title">Популярные сейчас</h2><span id="filter-summary">Все страны</span></div>
     </header>
     <div id="cards" role="list"></div><div id="empty" hidden></div><button id="next-page" class="action" hidden>Загрузить следующую страницу</button>
